@@ -421,7 +421,8 @@ export default class TreeUtils {
    * @param idxs 索引数组
    * @param field 要更新的字段
    * @param value 新的字段值
-   * @returns 更新后的树数据
+   * @returns 更新后的树数据（浅拷贝数组，目标节点为新对象引用）
+   * @note 目标节点会被替换为新对象，确保 React 等框架的浅比较能检测到变化
    */
   public static updateTreeItemByIdxs<T extends BaseTreeItem>(
     data: T[],
@@ -429,29 +430,108 @@ export default class TreeUtils {
     field: keyof T,
     value: any
   ): T[] {
+    if (ArrayUtils.isEmpty(idxs)) {
+      return data.slice();
+    }
+
     const list = data.filter((o) => o._level === TreeLevel.One);
     const item = this.getTreeItemByIdxs(list, idxs);
-    if (ObjectUtils.hasValue(item)) {
-      item[field] = value;
+    if (!ObjectUtils.hasValue(item)) {
+      return data.slice();
     }
-    return data.slice();
+
+    // 创建新对象替换原节点，保证不可变性
+    const newItem = { ...item, [field]: value };
+    return this.replaceNodeInData(data, list, idxs, newItem);
   }
 
   /**
    * 根据多个更新操作批量更新树中的多个项
    * @param data 树数据
    * @param updates 更新操作数组
-   * @returns 更新后的树数据
+   * @returns 更新后的树数据（浅拷贝数组，被更新的节点为新对象引用）
+   * @note 目标节点会被替换为新对象，确保 React 等框架的浅比较能检测到变化
    */
   public static updateTreeItemsByIdxs<T extends BaseTreeItem>(data: T[], updates: UpdateOperation<T>[]): T[] {
+    if (ArrayUtils.isEmpty(updates)) {
+      return data.slice();
+    }
+
     const list = data.filter((o) => o._level === TreeLevel.One);
+    let result = data;
+
     for (const update of updates) {
       const item = this.getTreeItemByIdxs(list, update.idxs);
       if (ObjectUtils.hasValue(item)) {
-        item[update.field] = update.value;
+        const newItem = { ...item, [update.field]: update.value };
+        result = this.replaceNodeInData(result, list, update.idxs, newItem);
       }
     }
-    return data.slice();
+
+    return result;
+  }
+
+  /**
+   * 在数据数组中替换指定索引位置的节点为新对象
+   * @param data 当前数据数组
+   * @param roots 根节点列表
+   * @param idxs 目标节点的索引路径
+   * @param newItem 替换用的新节点对象
+   * @returns 替换后的新数据数组
+   * @private
+   */
+  private static replaceNodeInData<T extends BaseTreeItem>(data: T[], roots: T[], idxs: number[], newItem: T): T[] {
+    const rootIdx = idxs[0];
+    const targetRoot = roots[rootIdx];
+    if (!ObjectUtils.hasValue(targetRoot)) {
+      return data.slice();
+    }
+
+    // 根节点直接替换
+    if (idxs.length === 1) {
+      return data.map((o) => (o === targetRoot ? newItem : o));
+    }
+
+    // 非根节点：在根节点的 children 树中查找并替换
+    const childIdxs = idxs.slice(1);
+    const rootChildren = (targetRoot.children || []) as T[];
+    const newChildren = this.replaceInChildren(rootChildren, childIdxs, newItem);
+    if (newChildren === rootChildren) {
+      return data.slice(); // 未找到目标，原样返回
+    }
+
+    const newRoot = { ...targetRoot, children: newChildren };
+    return data.map((o) => (o === targetRoot ? newRoot : o));
+  }
+
+  /**
+   * 在 children 嵌套结构中递归替换指定索引路径的节点
+   * @returns 替换后的新 children 数组，如果未找到目标则返回原数组引用
+   * @private
+   */
+  private static replaceInChildren<T extends BaseTreeItem>(children: T[], idxs: number[], newItem: T): T[] {
+    if (ArrayUtils.isEmpty(children)) {
+      return children;
+    }
+
+    const targetIdx = idxs[0];
+    if (targetIdx >= children.length) {
+      return children;
+    }
+
+    // 到达目标层，直接替换
+    if (idxs.length === 1) {
+      return children.map((child, i) => (i === targetIdx ? newItem : child));
+    }
+
+    // 继续向下递归
+    const target = children[targetIdx];
+    const newChildren = this.replaceInChildren(target.children as T[], idxs.slice(1), newItem);
+    if (newChildren === target.children) {
+      return children; // 未找到，原样返回
+    }
+
+    return children.map((child, i) => (i === targetIdx ? ({ ...child, children: newChildren } as T) : child));
   }
 
   /**
@@ -461,10 +541,23 @@ export default class TreeUtils {
    * @returns 删除后的树数据
    */
   public static deleteTreeItemByIdxs<T extends BaseTreeItem>(data: T[], idxs: number[]): T[] {
+    if (ArrayUtils.isEmpty(idxs)) {
+      return data.slice();
+    }
+
     const list = data.filter((o) => o._level === TreeLevel.One);
+    const lastIndex = idxs[idxs.length - 1];
+
+    // 根节点删除：idxs 长度为 1，直接从根列表中移除
+    if (idxs.length === 1) {
+      const target = list[lastIndex];
+      return data.filter((o) => o !== target);
+    }
+
+    // 非根节点删除：找父节点，从其 children 中移除
     const parent = this.getTreeItemByIdxs(list, idxs.slice(0, -1)) as T;
     if (ObjectUtils.hasValue(parent) && ArrayUtils.isNotEmpty(parent.children)) {
-      parent.children = parent.children.filter((_, i) => i !== idxs[idxs.length - 1]);
+      parent.children = parent.children.filter((_, i) => i !== lastIndex);
     }
     return data.slice();
   }
@@ -476,8 +569,23 @@ export default class TreeUtils {
    * @returns 删除后的树数据
    */
   public static deleteTreeItemsByIdxs<T extends BaseTreeItem>(data: T[], idxsList: number[][]): T[] {
+    if (ArrayUtils.isEmpty(idxsList)) {
+      return data.slice();
+    }
+
+    // 按索引路径降序排序，确保同父节点下大索引先删，避免索引偏移
+    const sorted = [...idxsList].sort((a, b) => {
+      const len = Math.max(a.length, b.length);
+      for (let i = 0; i < len; i++) {
+        const va = i < a.length ? a[i] : -1;
+        const vb = i < b.length ? b[i] : -1;
+        if (va !== vb) return vb - va; // 降序
+      }
+      return 0;
+    });
+
     let newData = data.slice();
-    for (const idxs of idxsList) {
+    for (const idxs of sorted) {
       newData = this.deleteTreeItemByIdxs(newData, idxs);
     }
     return newData;
