@@ -607,4 +607,16 @@ describe("QueryUtils.queryChunk", () => {
       ]);
     });
   });
+
+  describe("异常与防御性分支", () => {
+    it("REGEX 操作符遇到非法正则时应返回 false", () => {
+      const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+      // 非法正则（未闭合的 [）会触发 new RegExp 抛异常
+      const conditions: Condition<TestItem>[] = [{ field: "name", operator: Operator.REGEX, value: "[" }];
+      const result = QueryUtils.queryChunk(testData, conditions);
+      expect(result).toEqual([]);
+      expect(consoleErrorSpy).toHaveBeenCalledWith("无效的正则表达式模式: [");
+      consoleErrorSpy.mockRestore();
+    });
+  });
 });

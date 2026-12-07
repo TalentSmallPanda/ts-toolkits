@@ -130,6 +130,28 @@ describe("HttpUtils", () => {
       };
       expect(HttpUtils.getQueryParams(url)).toEqual(expected);
     });
+
+    test("URL解析失败时应回退解析查询参数", () => {
+      // 含空格的 URL 无法被 new URL() 解析，触发 catch 回退分支
+      const url = "http://exa mple.com/path?param=value&id=123";
+      const expected = {
+        param: "value",
+        id: "123",
+      };
+      expect(HttpUtils.getQueryParams(url)).toEqual(expected);
+    });
+
+    test("URL解析失败且无查询参数时应返回空对象", () => {
+      // 含空格且无 ? 的 URL，catch 分支中 queryIndex === -1
+      const url = "http://exa mple.com/path";
+      expect(HttpUtils.getQueryParams(url)).toEqual({});
+    });
+
+    test("URL解析失败且查询字符串为空时应返回空对象", () => {
+      // 含空格且以 ? 结尾，catch 分支中 queryString 为空，触发 getParams 空参数校验
+      const url = "http://exa mple.com?";
+      expect(HttpUtils.getQueryParams(url)).toEqual({});
+    });
   });
 
   describe("getPath", () => {
@@ -172,6 +194,20 @@ describe("HttpUtils", () => {
       const url = "example.com/path";
       const result = HttpUtils.getPath(url);
       expect(result).toBe("/example.com/path");
+    });
+
+    test("URL解析失败时应简单解析路径", () => {
+      // 含空格的 URL 无法被 new URL() 解析，触发 catch 分支
+      const url = "http://exa mple.com/path/to/resource?query=1";
+      const result = HttpUtils.getPath(url);
+      expect(result).toBe("/path/to/resource");
+    });
+
+    test("URL解析失败且无路径时应返回根路径", () => {
+      // 含空格、无 ? 且无路径，catch 分支中 pathStartIndex === -1
+      const url = "http://exa mple.com";
+      const result = HttpUtils.getPath(url);
+      expect(result).toBe("/");
     });
   });
 

@@ -232,5 +232,45 @@ describe("EventUtils", () => {
       target.removeEventListener = originalRemoveEventListener;
       consoleErrorSpy.mockRestore();
     });
+
+    it("off 应捕获并处理 removeEventListener 的错误", () => {
+      const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+      // 模拟 removeEventListener 抛出异常
+      const originalRemoveEventListener = target.removeEventListener;
+      target.removeEventListener = jest.fn().mockImplementation(() => {
+        throw new Error("模拟错误");
+      });
+
+      // off 直接调用 removeEventListener，应捕获异常并返回 false
+      const result = EventUtils.off(target, "click", callback);
+
+      expect(result).toBe(false);
+      expect(consoleErrorSpy).toHaveBeenCalledWith("移除事件监听器失败:", expect.any(Error));
+
+      // 恢复原始方法
+      target.removeEventListener = originalRemoveEventListener;
+      consoleErrorSpy.mockRestore();
+    });
+
+    it("emit 应捕获并处理 dispatchEvent 的错误", () => {
+      const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+      // 模拟 dispatchEvent 抛出异常
+      const originalDispatchEvent = target.dispatchEvent;
+      target.dispatchEvent = jest.fn().mockImplementation(() => {
+        throw new Error("模拟错误");
+      });
+
+      // emit 应捕获异常并返回 false
+      const result = EventUtils.emit(target, "customEvent", { value: 1 });
+
+      expect(result).toBe(false);
+      expect(consoleErrorSpy).toHaveBeenCalledWith("分发事件失败:", expect.any(Error));
+
+      // 恢复原始方法
+      target.dispatchEvent = originalDispatchEvent;
+      consoleErrorSpy.mockRestore();
+    });
   });
 });

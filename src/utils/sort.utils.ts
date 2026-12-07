@@ -1,6 +1,6 @@
 import ArrayUtils from "./array.utils";
 import { SortOrder } from "./enum";
-import { ComparatorThan, Compare, MergeSortOps, SortKey } from "./type";
+import { ComparatorThan, Compare, FieldCompare, MergeSortOps, SortKey } from "./type";
 
 export default class SortUtils {
   /**
@@ -105,22 +105,28 @@ export default class SortUtils {
     for (const sortKey of sortKeys) {
       const key = typeof sortKey === "object" ? sortKey.key : sortKey;
       const fieldOrder = typeof sortKey === "object" ? sortKey.order : defaultOrder;
-      const skipIf = typeof sortKey === "object" ? sortKey.skipIf : undefined;
-      const transform = typeof sortKey === "object" ? sortKey.transform : undefined;
-      const compare = typeof sortKey === "object" ? sortKey.compare : undefined;
+      // 运行时无法静态确定具体字段 K，回调参数统一按 T[keyof T] 处理（字段值类型）
+      const skipIf =
+        typeof sortKey === "object"
+          ? (sortKey.skipIf as ((val: T[keyof T], row: T) => boolean) | undefined)
+          : undefined;
+      const transform =
+        typeof sortKey === "object" ? (sortKey.transform as ((val: T[keyof T], row: T) => any) | undefined) : undefined;
+      const compare =
+        typeof sortKey === "object" ? (sortKey.compare as FieldCompare<T, T[keyof T]> | undefined) : undefined;
 
-      // 使用可选链提高健壮性
-      const rawValueA = a?.[key];
-      const rawValueB = b?.[key];
+      // 使用可选链提高健壮性；运行时字段值即 T[keyof T]，与回调参数类型对齐
+      const rawValueA = a?.[key] as T[keyof T];
+      const rawValueB = b?.[key] as T[keyof T];
 
       // 应用 skipIf
-      if (skipIf && (skipIf(rawValueA) || skipIf(rawValueB))) {
+      if (skipIf && (skipIf(rawValueA, a) || skipIf(rawValueB, b))) {
         continue;
       }
 
       // 优先使用自定义比较函数
       if (compare) {
-        const result = compare(rawValueA, rawValueB);
+        const result = compare(rawValueA, rawValueB, a, b);
         if (result !== ComparatorThan.Equal) {
           return fieldOrder === SortOrder.ASC ? result : result * -1;
         }
@@ -128,8 +134,8 @@ export default class SortUtils {
       }
 
       // 应用 transform
-      const valueA = transform ? transform(rawValueA) : rawValueA;
-      const valueB = transform ? transform(rawValueB) : rawValueB;
+      const valueA = transform ? transform(rawValueA, a) : rawValueA;
+      const valueB = transform ? transform(rawValueB, b) : rawValueB;
 
       if (valueA === valueB) {
         continue;

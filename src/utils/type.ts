@@ -109,17 +109,39 @@ export type Fn<T extends any[] = any[], K = void> = (...args: T) => K;
 // 单参数fn
 export type SingleFn<T = unknown, K = void> = Fn<[T], K>;
 
+/**
+ * 顶层自定义比较函数：直接比较两个完整行对象。
+ * @param a - 第一个行对象
+ * @param b - 第二个行对象
+ * @returns 比较结果
+ */
 export type Compare<T> = Fn<[T, T], ComparatorThan>;
 
+/**
+ * 字段级自定义比较函数：比较两个字段的原始值，并附带完整行对象上下文。
+ * @param rawValueA - 字段 A 的原始值
+ * @param rawValueB - 字段 B 的原始值
+ * @param a - 字段 A 所属的完整行对象
+ * @param b - 字段 B 所属的完整行对象
+ * @returns 比较结果
+ */
+export type FieldCompare<T, V = any> = Fn<[V, V, T, T], ComparatorThan>;
+
+/**
+ * 排序键：可以是字段名，也可以是带排序配置的对象。
+ * 对象形式通过映射类型绑定到具体字段 K，使 transform/skipIf/compare 能精确推导出字段值类型 T[K]。
+ */
 export type SortKey<T> =
   | keyof T
   | {
-      key: keyof T;
-      order?: SortOrder;
-      transform?: (val: any) => any;
-      skipIf?: (value: any) => boolean;
-      compare?: Compare<any>;
-    };
+      [K in keyof T]: {
+        key: K;
+        order?: SortOrder;
+        transform?: (val: T[K], row: T) => any;
+        skipIf?: (val: T[K], row: T) => boolean;
+        compare?: FieldCompare<T, T[K]>;
+      };
+    }[keyof T];
 
 export type MergeSortOps<T> = {
   order?: SortOrder;

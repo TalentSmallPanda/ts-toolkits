@@ -1,6 +1,6 @@
 import { SortOrder } from "../utils/enum";
 import SortUtils from "../utils/sort.utils";
-import { ComparatorThan, SortKey } from "../utils/type";
+import { ComparatorThan, FieldCompare, SortKey } from "../utils/type";
 
 interface TestItem {
   id: number;
@@ -51,7 +51,7 @@ describe("SortUtils", () => {
     it("应处理复杂排序配置", () => {
       const result = SortUtils.sort(testData, {
         sortKeys: [
-          { key: "children", order: SortOrder.ASC, transform: (v: any) => (v ? v?.length : 0) },
+          { key: "children", order: SortOrder.ASC, transform: (v) => (v ? v?.length : 0) },
           { key: "age", order: SortOrder.ASC },
         ],
       });
@@ -96,7 +96,7 @@ describe("SortUtils", () => {
   describe("自定义 compare 函数测试", () => {
     it("应应用自定义 compare 函数进行排序", () => {
       // 自定义 compare 函数：按分数降序排序，相同分数按名称升序
-      const compareFn = (a: number, b: number): ComparatorThan => {
+      const compareFn: FieldCompare<TestItem, number> = (a, b): ComparatorThan => {
         if (a > b) return ComparatorThan.LessThan; // 反转比较（降序）
         if (a < b) return ComparatorThan.GreaterThan;
         return ComparatorThan.Equal;
@@ -174,6 +174,169 @@ describe("SortUtils", () => {
         testData[0], // value=10（category=A 被跳过）
         testData[2], // category=B 未被跳过，直接按 value 排序
       ]);
+    });
+  });
+
+  describe("泛型化后的上下文能力", () => {
+    it("compare 应能拿到完整行对象做跨字段比较", () => {
+      // 按 age 字段，但实际用行对象的 name 长度比较（验证第 3、4 个参数是完整行对象）
+      const sortKey: SortKey<TestItem> = {
+        key: "age",
+        compare: (_rawA, _rawB, a, b) => {
+          // a、b 是完整行对象，rawA/rawB 是 age 字段值
+          const lenA = a.name.length;
+          const lenB = b.name.length;
+          if (lenA < lenB) return ComparatorThan.LessThan;
+          if (lenA > lenB) return ComparatorThan.GreaterThan;
+          return ComparatorThan.Equal;
+        },
+        order: SortOrder.ASC,
+      };
+
+      const result = SortUtils.sort(testData, { sortKeys: [sortKey] });
+
+      // name 长度：Alice(5) Bob(3) Charlie(7) Dave(4) → 升序：Bob(3) Dave(4) Alice(5) Charlie(7)
+      expect(result.map((item) => item.name)).toEqual(["Bob", "Dave", "Alice", "Charlie"]);
+    });
+
+    it("compare 只返回原始结果，方向由框架统一处理", () => {
+      // compare 回调不处理方向，只返回原始比较结果；方向由 sortKey.order 统一反转
+      const sortKey: SortKey<TestItem> = {
+        key: "age",
+        compare: (rawA, rawB) => {
+          if (rawA < rawB) return ComparatorThan.LessThan;
+          if (rawA > rawB) return ComparatorThan.GreaterThan;
+          return ComparatorThan.Equal;
+        },
+        order: SortOrder.DESC,
+      };
+
+      const result = SortUtils.sort(testData, { sortKeys: [sortKey] });
+
+      // 原始结果按 age 升序，DESC 反转后为降序：40,35,30,25
+      expect(result.map((item) => item.age)).toEqual([40, 35, 30, 25]);
+    });
+
+    it("transform 应能拿到完整行对象 row", () => {
+      // 按 age 字段，但 transform 用行对象的 name 长度作为排序值（验证第 2 个参数是完整行对象）
+      const sortKey: SortKey<TestItem> = {
+        key: "age",
+        transform: (_val, row) => row.name.length,
+        order: SortOrder.ASC,
+      };
+
+      const result = SortUtils.sort(testData, { sortKeys: [sortKey] });
+
+      // name 长度升序：Bob(3) Dave(4) Alice(5) Charlie(7)
+      expect(result.map((item) => item.name)).toEqual(["Bob", "Dave", "Alice", "Charlie"]);
+    });
+
+    it("skipIf 应能拿到完整行对象 row", () => {
+      // 验证 skipIf 的第 2 个参数 row 是完整行对象（能访问 name 字段）
+      const receivedRows: string[] = [];
+      const sortKey: SortKey<TestItem> = {
+        key: "age",
+        skipIf: (_val, row) => {
+          receivedRows.push(row.name);
+          return false; // 不跳过，仅收集行对象
+        },
+        order: SortOrder.ASC,
+      };
+
+      SortUtils.sort(testData, { sortKeys: [sortKey] });
+
+      // skipIf 被调用时能拿到完整行对象（含 name）
+      expect(receivedRows.length).toBeGreaterThan(0);
+      expect(receivedRows.every((name) => ["Alice", "Bob", "Charlie", "Dave"].includes(name))).toBe(true);
+    });
+
+    it("transform 参数类型应随 key 精确推导（编译期验证）", () => {
+      // 这里 val 的类型由 key 推导为 number（TestItem["age"]），编译期即校验
+      const sortKey: SortKey<TestItem> = {
+        key: "age",
+        transform: (val) => {
+          // val 是 number，可直接做数值运算（若推导为 any 则此处无类型保护）
+          return val * 2;
+        },
+        order: SortOrder.ASC,
+      };
+
+      const result = SortUtils.sort(testData, { sortKeys: [sortKey] });
+
+      // age*2 升序：25*2=50, 30*2=60, 35*2=70, 40*2=80
+      expect(result.map((item) => item.age)).toEqual([25, 30, 35, 40]);
+    });
+
+    it("compare 优先于 transform（实现优先级）", () => {
+      // 同时提供 compare 与 transform 时，compare 生效、transform 被忽略
+      const sortKey: SortKey<TestItem> = {
+        key: "age",
+        transform: () => {
+          // 若 transform 生效，会按 name 长度排序；但 compare 优先，故此处不应影响结果
+          return 0;
+        },
+        compare: (rawA, rawB) => {
+          if (rawA < rawB) return ComparatorThan.LessThan;
+          if (rawA > rawB) return ComparatorThan.GreaterThan;
+          return ComparatorThan.Equal;
+        },
+        order: SortOrder.ASC,
+      };
+
+      const result = SortUtils.sort(testData, { sortKeys: [sortKey] });
+
+      // compare 按 age 升序生效，transform 被忽略
+      expect(result.map((item) => item.age)).toEqual([25, 30, 35, 40]);
+    });
+
+    it("compare 返回相等时应继续下一个排序键", () => {
+      // 第一个 sortKey 的 compare 恒返回 Equal，应落到第二个 sortKey 继续比较
+      const sortKeys: SortKey<TestItem>[] = [
+        {
+          key: "age",
+          compare: () => ComparatorThan.Equal, // 恒相等，跳过
+          order: SortOrder.ASC,
+        },
+        { key: "name", order: SortOrder.ASC },
+      ];
+
+      const result = SortUtils.sort(testData, { sortKeys });
+
+      // 第一个键恒相等，实际按 name 升序：Alice Bob Charlie Dave
+      expect(result.map((item) => item.name)).toEqual(["Alice", "Bob", "Charlie", "Dave"]);
+    });
+
+    it("所有排序键都相等时应保持原顺序", () => {
+      // 两个元素在所有 sortKey 下都相等，multiFieldCompare 返回 Equal，保持稳定顺序
+      const data: TestItem[] = [
+        { id: 1, name: "X", age: 10 },
+        { id: 2, name: "X", age: 10 },
+        { id: 3, name: "X", age: 10 },
+      ];
+
+      const result = SortUtils.sort(data, {
+        sortKeys: [{ key: "name" }, { key: "age" }],
+      });
+
+      // 所有字段都相等，保持原顺序
+      expect(result.map((item) => item.id)).toEqual([1, 2, 3]);
+    });
+  });
+
+  describe("默认比较分支（无 sortKeys/compare）", () => {
+    it("应处理相等元素（a === b 返回 Equal）", () => {
+      // 不带 sortKeys/compare，走默认比较分支；含相等元素触发 a === b
+      const data = [3, 1, 2, 2, 1];
+      const result = SortUtils.sort(data);
+      // 默认 DESC：3,2,2,1,1
+      expect(result).toEqual([3, 2, 2, 1, 1]);
+    });
+
+    it("应支持默认比较的升序", () => {
+      // 不带 sortKeys/compare，但指定 order: ASC，覆盖默认比较的 ASC 分支
+      const data = [3, 1, 2];
+      const result = SortUtils.sort(data, { order: SortOrder.ASC });
+      expect(result).toEqual([1, 2, 3]);
     });
   });
 });

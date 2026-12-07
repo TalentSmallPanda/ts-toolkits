@@ -59,6 +59,25 @@ describe("StringUtils", () => {
     });
   });
 
+  // 3.5 isNotBlank 测试
+  describe("isNotBlank", () => {
+    test("对null应该返回false", () => {
+      expect(StringUtils.isNotBlank(null)).toBe(false);
+    });
+    test("对undefined应该返回false", () => {
+      expect(StringUtils.isNotBlank(undefined)).toBe(false);
+    });
+    test("对空字符串应该返回false", () => {
+      expect(StringUtils.isNotBlank("")).toBe(false);
+    });
+    test("对空白字符串应该返回false", () => {
+      expect(StringUtils.isNotBlank(" ")).toBe(false);
+    });
+    test("对非空白字符串应该返回true", () => {
+      expect(StringUtils.isNotBlank("bob")).toBe(true);
+    });
+  });
+
   // 4. trim 测试
   describe("trim", () => {
     test("对null应该返回null", () => {
@@ -127,6 +146,12 @@ describe("StringUtils", () => {
     test("应该去除指定字符", () => {
       expect(StringUtils.strip("xyzabcxyz", "xyz")).toBe("abc");
     });
+    test("stripStart 对空字符集应该返回原字符串", () => {
+      expect(StringUtils.stripStart("abc", "")).toBe("abc");
+    });
+    test("stripEnd 对空字符集应该返回原字符串", () => {
+      expect(StringUtils.stripEnd("abc", "")).toBe("abc");
+    });
   });
 
   // 8. equals 测试
@@ -146,6 +171,9 @@ describe("StringUtils", () => {
     test("对大小写不同的字符串应该返回false", () => {
       expect(StringUtils.equals("abc", "ABC")).toBe(false);
     });
+    test("对undefined和undefined应该返回true", () => {
+      expect(StringUtils.equals(ufdStr, ufdStr)).toBe(true);
+    });
   });
 
   // 9. equalsIgnoreCase 测试
@@ -164,6 +192,9 @@ describe("StringUtils", () => {
     });
     test("对大小写不同的字符串应该返回true", () => {
       expect(StringUtils.equalsIgnoreCase("abc", "ABC")).toBe(true);
+    });
+    test("对undefined和undefined应该返回true", () => {
+      expect(StringUtils.equalsIgnoreCase(ufdStr, ufdStr)).toBe(true);
     });
   });
 
@@ -268,6 +299,9 @@ describe("StringUtils", () => {
     });
     test("如果start大于等于长度应该返回空字符串", () => {
       expect(StringUtils.subString("abc", 5)).toBe("");
+    });
+    test("对空字符串应该返回空字符串", () => {
+      expect(StringUtils.subString("", 0)).toBe("");
     });
   });
 
@@ -433,6 +467,12 @@ describe("StringUtils", () => {
     test("对非空字符串应该返回字符串", () => {
       expect(StringUtils.stripToNull("1-2-3")).toBe("1-2-3");
     });
+    test("对null应该返回null", () => {
+      expect(StringUtils.stripToNull(nullStr)).toBe(null);
+    });
+    test("对undefined应该返回null", () => {
+      expect(StringUtils.stripToNull(ufdStr)).toBe(null);
+    });
   });
 
   // 25. stripToEmpty 测试
@@ -442,6 +482,12 @@ describe("StringUtils", () => {
     });
     test("对非空字符串应该返回字符串", () => {
       expect(StringUtils.stripToEmpty("1-2-3")).toBe("1-2-3");
+    });
+    test("对null应该返回空字符串", () => {
+      expect(StringUtils.stripToEmpty(nullStr)).toBe("");
+    });
+    test("对undefined应该返回空字符串", () => {
+      expect(StringUtils.stripToEmpty(ufdStr)).toBe("");
     });
   });
 
@@ -466,6 +512,16 @@ describe("StringUtils", () => {
     });
     test("应该处理纯文本", () => {
       expect(StringUtils.removeTag("Hello world")).toBe("Hello world");
+    });
+    test("DOMParser 不可用时应使用正则降级方案", () => {
+      // 模拟 DOMParser 不可用（Node 环境降级）
+      const originalDOMParser = (globalThis as any).DOMParser;
+      (globalThis as any).DOMParser = undefined;
+
+      expect(StringUtils.removeTag("<p>Hello <b>world</b>!</p>")).toBe("Hello world!");
+
+      // 恢复
+      (globalThis as any).DOMParser = originalDOMParser;
     });
   });
 });

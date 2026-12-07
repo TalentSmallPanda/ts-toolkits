@@ -85,6 +85,9 @@ describe("ArrayUtils", () => {
     it("对空数组返回空数组", () => {
       expect(ArrayUtils.takeRight([])).toEqual([]);
     });
+    it("处理负数n值", () => {
+      expect(ArrayUtils.takeRight([1, 2, 3], -2)).toEqual([]);
+    });
   });
   describe("max", () => {
     it("返回数字数组的最大值", () => {
@@ -130,6 +133,9 @@ describe("ArrayUtils", () => {
       ArrayUtils.remove(array, 3);
       expect(array).toEqual([1, 2]);
     });
+    it("对非数组输入返回false", () => {
+      expect(ArrayUtils.remove(null as any, 1)).toBe(false);
+    });
   });
   describe("insert", () => {
     let array;
@@ -151,6 +157,12 @@ describe("ArrayUtils", () => {
     it("处理在末尾插入", () => {
       ArrayUtils.insert(array, 3, 4);
       expect(array).toEqual([1, 2, 3, 4]);
+    });
+    it("对超出数组长度的索引返回false", () => {
+      expect(ArrayUtils.insert(array, 100, 4)).toBe(false);
+    });
+    it("对非数组输入返回false", () => {
+      expect(ArrayUtils.insert(null as any, 0, 4)).toBe(false);
     });
   });
   describe("containsAny", () => {
