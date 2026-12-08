@@ -338,5 +338,54 @@ describe("SortUtils", () => {
       const result = SortUtils.sort(data, { order: SortOrder.ASC });
       expect(result).toEqual([1, 2, 3]);
     });
+
+    it("SortKey 对象未指定 order 时应继承外层 options.order", () => {
+      const data = [
+        { id: 1, age: 30 },
+        { id: 2, age: 10 },
+        { id: 3, age: 20 },
+      ];
+      const result = SortUtils.sort(data, {
+        order: SortOrder.ASC,
+        sortKeys: [{ key: "age" }],
+      });
+      expect(result.map((item) => item.age)).toEqual([10, 20, 30]);
+    });
+
+    it("只有一个根节点且开启 sortChild 时仍应排序其子节点", () => {
+      const tree = [
+        {
+          id: 1,
+          age: 50,
+          children: [
+            { id: 11, age: 30 },
+            { id: 12, age: 10 },
+            { id: 13, age: 20 },
+          ],
+        },
+      ];
+      const result = SortUtils.sort(tree, {
+        order: SortOrder.ASC,
+        sortKeys: ["age"],
+        sortChild: true,
+      });
+      expect(result[0].children.map((c) => c.age)).toEqual([10, 20, 30]);
+      expect(tree[0].children.map((c) => c.age)).toEqual([30, 10, 20]);
+    });
+
+    it("含 null/undefined/NaN 时应满足比较对称性", () => {
+      const data = [
+        { id: 1, val: 20 },
+        { id: 2, val: undefined },
+        { id: 3, val: 10 },
+        { id: 4, val: null },
+        { id: 5, val: NaN },
+      ];
+      const result = SortUtils.sort(data, {
+        order: SortOrder.ASC,
+        sortKeys: ["val"],
+      });
+      expect(result.slice(0, 2).map((item) => item.val)).toEqual([10, 20]);
+    });
   });
 });

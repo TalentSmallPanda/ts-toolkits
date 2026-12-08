@@ -71,8 +71,8 @@ export type Condition<T> = BaseCondition<T> | ConditionGroup<T>;
 
 export type QueryChunkOps<T> = {
   chunkSize?: number; // 分块大小
-  isHdChild?: boolean; // 是否处理子项
-  sourceChildField?: keyof T | ((item: T) => keyof T); // 子项字段名或动态字段函数
+  queryChild?: boolean; // 是否处理子项
+  childField?: keyof T | ((item: T) => keyof T); // 子项字段名或动态字段函数
   childQueryMode?: ChildQueryMode; // 子项查询模式
   onItemMatch?: (params: { item: T; isMatch: boolean; isMatchChild: boolean; childList: T[] }) => boolean; // 回调函数，决定是否保留父项
 };

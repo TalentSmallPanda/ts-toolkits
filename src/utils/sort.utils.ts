@@ -1,5 +1,6 @@
 import ArrayUtils from "./array.utils";
 import { SortOrder } from "./enum";
+import ObjectUtils from "./object.utils";
 import { ComparatorThan, Compare, FieldCompare, MergeSortOps, SortKey } from "./type";
 
 export default class SortUtils {
@@ -15,7 +16,7 @@ export default class SortUtils {
    * @returns {T[]} - 排序后的数组（可能修改原数组引用）
    */
   public static sort<T>(list: T[], options: MergeSortOps<T> = {}): T[] {
-    if (!Array.isArray(list) || list.length <= 1) {
+    if (!Array.isArray(list) || list.length === 0) {
       return list;
     }
 
@@ -26,6 +27,10 @@ export default class SortUtils {
       sortChild = false,
       childField = "children" as keyof T,
     } = options;
+
+    if (list.length === 1 && !sortChild) {
+      return list;
+    }
 
     const compareFn: Compare<T> = this.createCompareFn(compare, order, sortKeys);
 
@@ -53,7 +58,10 @@ export default class SortUtils {
     if (end - start <= 1) {
       const result = array.slice(start, end) as any[];
       if (sortChild && Array.isArray(result?.[0]?.[childField]) && result?.[0]?.[childField]?.length > 0) {
-        result[0].children = this.mergeSortInternal(result[0].children, compareFn, sortChild, childField);
+        result[0] = {
+          ...result[0],
+          [childField]: this.mergeSortInternal(result[0][childField], compareFn, sortChild, childField),
+        };
       }
       return result;
     }
@@ -86,8 +94,8 @@ export default class SortUtils {
       };
     } else {
       return (a: T, b: T) => {
-        if (a === b) return ComparatorThan.Equal;
-        const result = a < b ? ComparatorThan.LessThan : ComparatorThan.GreaterThan;
+        const result = this.compareValues(a, b);
+        if (result === ComparatorThan.Equal) return ComparatorThan.Equal;
         return order === SortOrder.ASC ? result : result * -1;
       };
     }
@@ -104,7 +112,7 @@ export default class SortUtils {
   private static multiFieldCompare<T>(a: T, b: T, sortKeys: SortKey<T>[], defaultOrder: SortOrder): ComparatorThan {
     for (const sortKey of sortKeys) {
       const key = typeof sortKey === "object" ? sortKey.key : sortKey;
-      const fieldOrder = typeof sortKey === "object" ? sortKey.order : defaultOrder;
+      const fieldOrder = typeof sortKey === "object" ? sortKey.order ?? defaultOrder : defaultOrder;
       // 运行时无法静态确定具体字段 K，回调参数统一按 T[keyof T] 处理（字段值类型）
       const skipIf =
         typeof sortKey === "object"
@@ -125,7 +133,7 @@ export default class SortUtils {
       }
 
       // 优先使用自定义比较函数
-      if (compare) {
+      if (ObjectUtils.hasValue(compare)) {
         const result = compare(rawValueA, rawValueB, a, b);
         if (result !== ComparatorThan.Equal) {
           return fieldOrder === SortOrder.ASC ? result : result * -1;
@@ -137,13 +145,26 @@ export default class SortUtils {
       const valueA = transform ? transform(rawValueA, a) : rawValueA;
       const valueB = transform ? transform(rawValueB, b) : rawValueB;
 
-      if (valueA === valueB) {
+      const result = this.compareValues(valueA, valueB);
+      if (result === ComparatorThan.Equal) {
         continue;
       }
-      const result = valueA < valueB ? ComparatorThan.LessThan : ComparatorThan.GreaterThan;
       return fieldOrder === SortOrder.ASC ? result : result * -1;
     }
     return ComparatorThan.Equal;
+  }
+
+  /**
+   * 对称比较两个基础值，保证 null / undefined / NaN 满足反对称性
+   */
+  private static compareValues(a: any, b: any): ComparatorThan {
+    if (a === b) return ComparatorThan.Equal;
+    const aInvalid = a === undefined || a === null || Number.isNaN(a);
+    const bInvalid = b === undefined || b === null || Number.isNaN(b);
+    if (aInvalid && bInvalid) return ComparatorThan.Equal;
+    if (aInvalid) return ComparatorThan.GreaterThan;
+    if (bInvalid) return ComparatorThan.LessThan;
+    return a < b ? ComparatorThan.LessThan : ComparatorThan.GreaterThan;
   }
 
   /**

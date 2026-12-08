@@ -62,7 +62,7 @@ export default class QueryUtils {
       case Operator.REGEX:
         if (typeof itemValue !== "string" || typeof value !== "string") return false;
         try {
-          return new RegExp(value).test(itemValue);
+          return new RegExp(value, ignoreCase ? "i" : undefined).test(itemValue);
         } catch (e) {
           console.error(`无效的正则表达式模式: ${value}`);
           return false;
@@ -171,8 +171,8 @@ export default class QueryUtils {
     }
 
     const {
-      isHdChild = false,
-      sourceChildField = "allChildren" as keyof T,
+      queryChild = false,
+      childField = "children" as keyof T,
       chunkSize = 10000,
       childQueryMode = ChildQueryMode.PARENT_AND_CHILD,
       onItemMatch,
@@ -183,36 +183,35 @@ export default class QueryUtils {
 
     const group = { logic: groupLogic, conditions };
     const list: T[] = [];
-    let shouldContinue = true;
 
-    for (let i = 0; i < data.length && shouldContinue; i += chunkSize) {
+    for (let i = 0; i < data.length; i += chunkSize) {
       const chunk = data.slice(i, i + chunkSize);
 
       for (const item of chunk) {
         let isMatchChild = false;
         let childList: T[] = [];
+        let outputItem = item;
 
         // 根据查询模式处理父项和子项
         const isMatch = this.matchCondition(item, group);
         let shouldAdd = isMatch;
 
         // 处理子项
-        if (isHdChild) {
+        if (queryChild) {
           // 动态获取子项字段
-          const childField = typeof sourceChildField === "function" ? sourceChildField(item) : sourceChildField;
-          const children = item[childField as keyof T] as unknown as T[];
+          const targetChildField = typeof childField === "function" ? childField(item) : childField;
+          const children = item[targetChildField] as unknown as T[];
           if (Array.isArray(children) && children.length) {
             if (childQueryMode === ChildQueryMode.PARENT_ONLY) {
               shouldAdd = isMatch;
-              (item as any).children = children;
             } else {
               childList = this.queryChunk(children, conditions, groupLogic, options);
               isMatchChild = childList.length > 0;
-              (item as any).children = childList;
+              outputItem = { ...item, [targetChildField]: childList };
               if (childQueryMode === ChildQueryMode.PARENT_AND_CHILD) {
                 // 如果提供了 onItemMatch 回调，使用回调决定是否添加
                 if (onItemMatch) {
-                  shouldAdd = onItemMatch({ item, isMatch, isMatchChild, childList });
+                  shouldAdd = onItemMatch({ item: outputItem, isMatch, isMatchChild, childList });
                 } else {
                   // 默认行为：父项且子项都匹配
                   shouldAdd = isMatch && isMatchChild;
@@ -230,13 +229,8 @@ export default class QueryUtils {
         }
 
         if (shouldAdd) {
-          list.push(item);
+          list.push(outputItem);
         }
-      }
-
-      // 优化：对于AND逻辑，如果结果为空，可以提前终止
-      if (groupLogic === "AND" && list.length === 0) {
-        shouldContinue = false;
       }
     }
 

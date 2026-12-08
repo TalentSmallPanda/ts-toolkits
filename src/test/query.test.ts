@@ -148,6 +148,22 @@ describe("QueryUtils.queryChunk", () => {
       const result = QueryUtils.queryChunk(testData, conditions, "AND");
       expect(result).toEqual([{ id: 1, name: "Alice", age: 30, children: [{ id: 11, name: "Child1", age: 5 }] }]);
     });
+    it("REGEX操作符应受ignoreCase控制", () => {
+      const insensitive = QueryUtils.queryChunk(
+        testData,
+        [{ field: "name", operator: Operator.REGEX, value: "^a.*e$", ignoreCase: true }],
+        "AND"
+      );
+      expect(insensitive).toHaveLength(1);
+      expect(insensitive[0].name).toBe("Alice");
+
+      const sensitive = QueryUtils.queryChunk(
+        testData,
+        [{ field: "name", operator: Operator.REGEX, value: "^a.*e$", ignoreCase: false }],
+        "AND"
+      );
+      expect(sensitive).toEqual([]);
+    });
     it("应正确处理IS_NULL操作符", () => {
       const conditions: Condition<TestItem>[] = [{ field: "children", operator: Operator.IS_NULL }];
       const result = QueryUtils.queryChunk(testData, conditions, "AND");
@@ -195,8 +211,8 @@ describe("QueryUtils.queryChunk", () => {
       ];
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.GREATER_THAN, value: 6 }];
       const options: QueryChunkOps<TestItem> = {
-        isHdChild: true,
-        sourceChildField: "children",
+        queryChild: true,
+        childField: "children",
         childQueryMode: ChildQueryMode.PARENT_AND_CHILD,
       };
       const result = QueryUtils.queryChunk(testData, conditions, "AND", options);
@@ -224,8 +240,8 @@ describe("QueryUtils.queryChunk", () => {
       ];
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.GREATER_THAN, value: 30 }];
       const options: QueryChunkOps<TestItem> = {
-        isHdChild: true,
-        sourceChildField: "children",
+        queryChild: true,
+        childField: "children",
         childQueryMode: ChildQueryMode.PARENT_ONLY,
       };
       const result = QueryUtils.queryChunk(testData, conditions, "AND", options);
@@ -247,8 +263,8 @@ describe("QueryUtils.queryChunk", () => {
       ];
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.EQUAL, value: 8 }];
       const options: QueryChunkOps<TestItem> = {
-        isHdChild: true,
-        sourceChildField: "children",
+        queryChild: true,
+        childField: "children",
         childQueryMode: ChildQueryMode.CHILD_ONLY,
       };
       const result = QueryUtils.queryChunk(testData, conditions, "AND", options);
@@ -273,8 +289,8 @@ describe("QueryUtils.queryChunk", () => {
       ];
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.GREATER_THAN, value: 20 }];
       const options: QueryChunkOps<TestItem> = {
-        isHdChild: true,
-        sourceChildField: "children",
+        queryChild: true,
+        childField: "children",
         childQueryMode: ChildQueryMode.PARENT_AND_CHILD,
         onItemMatch: ({ isMatch }) => isMatch,
       };
@@ -309,8 +325,8 @@ describe("QueryUtils.queryChunk", () => {
       ];
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.GREATER_THAN, value: 6 }];
       const options: QueryChunkOps<TestItem> = {
-        isHdChild: true,
-        sourceChildField: "children",
+        queryChild: true,
+        childField: "children",
         childQueryMode: ChildQueryMode.PARENT_AND_CHILD,
         onItemMatch: ({ isMatch, isMatchChild }) => isMatch && isMatchChild,
       };
@@ -328,7 +344,7 @@ describe("QueryUtils.queryChunk", () => {
       ]);
     });
 
-    it("应支持动态sourceChildField函数", () => {
+    it("应支持动态childField函数", () => {
       const testData: TestItem[] = [
         { id: 1, name: "Alice", age: 30, children: [{ id: 11, name: "Child1", age: 5 }] },
         { id: 2, name: "Bob", age: 25, children: [{ id: 12, name: "Child2", age: 10 }] },
@@ -339,8 +355,8 @@ describe("QueryUtils.queryChunk", () => {
       ];
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.EQUAL, value: 10 }];
       const options: QueryChunkOps<TestItem> = {
-        isHdChild: true,
-        sourceChildField: (item) => (item.id === 6 ? "subItems" : "children"),
+        queryChild: true,
+        childField: (item) => (item.id === 6 ? "subItems" : "children"),
         childQueryMode: ChildQueryMode.CHILD_ONLY,
       };
       const result = QueryUtils.queryChunk(testData, conditions, "AND", options);
@@ -351,7 +367,6 @@ describe("QueryUtils.queryChunk", () => {
           name: "Eva",
           age: null as any,
           subItems: [{ id: 61, name: "Child3", age: 10 }],
-          children: [{ id: 61, name: "Child3", age: 10 }],
         },
       ]);
     });
@@ -364,14 +379,14 @@ describe("QueryUtils.queryChunk", () => {
         { id: 4, name: "Dave", age: 40 },
       ];
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.LESS_THAN, value: 5 }];
-      const options: QueryChunkOps<TestItem> = { isHdChild: true, sourceChildField: "children" };
+      const options: QueryChunkOps<TestItem> = { queryChild: true, childField: "children" };
       const result = QueryUtils.queryChunk(testData, conditions, "AND", options);
       expect(result).toEqual([]);
     });
 
     it("应不递归处理子项并保留原始children字段", () => {
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.GREATER_THAN, value: 6 }];
-      const options: QueryChunkOps<TestItem> = { isHdChild: false };
+      const options: QueryChunkOps<TestItem> = { queryChild: false };
       const result = QueryUtils.queryChunk(testData, conditions, "AND", options);
       expect(result).toEqual(testData); // 所有项均符合条件，children 保持原值
     });
@@ -392,6 +407,13 @@ describe("QueryUtils.queryChunk", () => {
       ];
       const result = QueryUtils.queryChunk(testData, conditions, "AND", { chunkSize });
       expect(result).toEqual([]);
+    });
+
+    it("AND逻辑下前面分块无匹配时仍应继续查询后续分块", () => {
+      const chunkSize = 1;
+      const conditions: Condition<TestItem>[] = [{ field: "id", operator: Operator.EQUAL, value: 4 }];
+      const result = QueryUtils.queryChunk(testData, conditions, "AND", { chunkSize });
+      expect(result).toEqual([{ id: 4, name: "Dave", age: 40 }]);
     });
 
     it("应处理默认分块大小", () => {
@@ -482,8 +504,8 @@ describe("QueryUtils.queryChunk", () => {
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.GREATER_THAN, value: 20 }];
 
       const options: QueryChunkOps<TestItem> = {
-        isHdChild: true,
-        sourceChildField: "children",
+        queryChild: true,
+        childField: "children",
       };
 
       const result = QueryUtils.queryChunk(dataWithNullChildren, conditions, "AND", options);
@@ -590,8 +612,8 @@ describe("QueryUtils.queryChunk", () => {
       const conditions: Condition<TestItem>[] = [{ field: "age", operator: Operator.GREATER_THAN, value: 10 }];
 
       const options: QueryChunkOps<TestItem> = {
-        isHdChild: true,
-        sourceChildField: "children",
+        queryChild: true,
+        childField: "children",
       };
 
       const result = QueryUtils.queryChunk(dataWithDeepChildren, conditions, "AND", options);
@@ -605,6 +627,43 @@ describe("QueryUtils.queryChunk", () => {
           children: [{ id: 12, name: "Child2", age: 15 }],
         },
       ]);
+    });
+
+    it("递归查询子项时不应修改原数组节点对象且支持重复查询", () => {
+      const originData: TestItem[] = [
+        {
+          id: 1,
+          name: "Parent",
+          age: 50,
+          children: [
+            { id: 11, name: "Child1", age: 10 },
+            { id: 12, name: "Child2", age: 20 },
+          ],
+        },
+      ];
+
+      const options: QueryChunkOps<TestItem> = {
+        queryChild: true,
+        childField: "children",
+        childQueryMode: ChildQueryMode.CHILD_ONLY,
+      };
+
+      const firstResult = QueryUtils.queryChunk(
+        originData,
+        [{ field: "age", operator: Operator.GREATER_THAN, value: 15 }],
+        "AND",
+        options
+      );
+      expect(firstResult[0].children).toEqual([{ id: 12, name: "Child2", age: 20 }]);
+      expect(originData[0].children).toHaveLength(2);
+
+      const secondResult = QueryUtils.queryChunk(
+        originData,
+        [{ field: "age", operator: Operator.LESS_THAN, value: 15 }],
+        "AND",
+        options
+      );
+      expect(secondResult[0].children).toEqual([{ id: 11, name: "Child1", age: 10 }]);
     });
   });
 
